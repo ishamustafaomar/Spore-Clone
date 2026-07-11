@@ -33,8 +33,9 @@ S.game = (function () {
 
   var state = freshState();
 
-  function saveNow() {
-    state.current = E.stageName === 'intro' || E.stageName === 'menu' ? state.current : E.stageName;
+  function saveNow(explicitCurrent) {
+    if (explicitCurrent) state.current = explicitCurrent;
+    else if (E.stageName !== 'intro' && E.stageName !== 'menu') state.current = E.stageName;
     E.save(state);
   }
 
@@ -100,7 +101,7 @@ S.game = (function () {
       state.dna = state.dna || S.starterCreature(state.history.cell || 'herb');
       state.dna.name = state.speciesName || state.dna.name;
       state.unlocked.creature = true;
-      saveNow();
+      saveNow('creature');
       E.goto('intro', {
         title: 'YOUR BRAIN GREW!', blurb: 'Time to grow legs and crawl onto land.\nDesign your creature!',
         next: 'editor', params: { mode: 'creature', budget: state.dnaPoints, onDone: enterAfterEditor('creature') },
@@ -109,10 +110,9 @@ S.game = (function () {
     }
     if (nxt) {
       state.unlocked[nxt] = true;
-      saveNow();
       gotoStage(nxt);
     } else {
-      saveNow();
+      saveNow('menu');
       E.goto('victory', {});
     }
   }
@@ -127,8 +127,7 @@ S.game = (function () {
   }
 
   function gotoStage(name, skipIntro) {
-    state.current = name;
-    saveNow();
+    saveNow(name);
     if (skipIntro || !STAGE_INFO[name]) { E.goto(name, {}); return; }
     E.goto('intro', { title: STAGE_INFO[name].title, blurb: STAGE_INFO[name].blurb, next: name, params: {} });
   }

@@ -663,7 +663,7 @@ S.creatureStage = (function () {
         drawables.push({ y: cr.y, fn: function () {
           var moodDraw = cr.mood;
           S.drawCreature(c, cr.dna, {
-            x: cr.x, y: cr.y, scale: (cr.scale || 0.62) * (cr.epic ? cr.scale : 1),
+            x: cr.x, y: cr.y, scale: cr.scale || 0.62,
             facing: cr.facing, t: t + cr.phase, walk: (Math.abs(cr.vx) + Math.abs(cr.vy)) > 8 ? 1 : 0,
             phase: cr.phase * 4, mood: moodDraw,
             tint: cr.hitT > 0 ? 'rgba(255,80,80,0.4)' : null,
@@ -676,7 +676,7 @@ S.creatureStage = (function () {
           }
           if (cr.hp < cr.maxHp) {
             var hw = cr.epic ? 120 : 54;
-            E.ui.bar(c, cr.x - hw / 2, cr.y - S.creatureHeight(cr.dna, (cr.scale || 0.62) * (cr.epic ? cr.scale : 1)) - 12, hw, 7, cr.hp / cr.maxHp, cr.epic ? '#e0a23c' : '#e05f5f');
+            E.ui.bar(c, cr.x - hw / 2, cr.y - S.creatureHeight(cr.dna, cr.scale || 0.62) - 12, hw, 7, cr.hp / cr.maxHp, cr.epic ? '#e0a23c' : '#e05f5f');
           }
         } });
       });
