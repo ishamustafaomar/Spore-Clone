@@ -66,19 +66,38 @@ S.game = (function () {
     };
   }
 
-  /* Archetype title shown on the History card (philosophy, like classic evolution games' endings). */
-  function archetype() {
+  /* Archetype from the four trait cards, using classic card-color math:
+   * red = aggressive path, blue = adaptable path, green = social path. */
+  function cardColors() {
     var h = state.history;
-    var soft = 0, hard = 0;
-    if (h.cell === 'herb') soft++; else if (h.cell === 'carn') hard++;
-    if (h.creature === 'social') soft++; else if (h.creature === 'aggressive') hard++;
-    if (h.tribal === 'friendly') soft++; else if (h.tribal === 'warlike') hard++;
-    if (h.civ === 'religious') soft++; else if (h.civ === 'military') hard++;
-    if (hard >= 3) return 'Warrior';
-    if (soft >= 3) return 'Shaman';
-    if (h.civ === 'economic') return 'Trader';
-    if (soft > hard) return 'Diplomat';
-    if (hard > soft) return 'Knight';
+    var map = {
+      cell: { herb: 'g', omni: 'b', carn: 'r' },
+      creature: { social: 'g', mixed: 'b', aggressive: 'r' },
+      tribal: { friendly: 'g', mixed: 'b', warlike: 'r' },
+      civ: { religious: 'g', economic: 'b', military: 'r' },
+    };
+    var out = { r: 0, g: 0, b: 0, total: 0 };
+    Object.keys(map).forEach(function (stg) {
+      var col = map[stg][h[stg]];
+      if (col) { out[col]++; out.total++; }
+    });
+    return out;
+  }
+  function archetype() {
+    var c = cardColors();
+    if (c.total === 0) return 'Wanderer';
+    if (c.r >= 3) return 'Warrior';
+    if (c.b >= 3) return 'Trader';
+    if (c.g >= 3) return 'Shaman';
+    if (c.r === 2 && c.b === 2) return 'Scientist';
+    if (c.g === 2 && c.r === 2) return 'Zealot';
+    if (c.b === 2 && c.g === 2) return 'Diplomat';
+    if (c.b === 2) return 'Bard';       // 2 blue + 1 red + 1 green
+    if (c.g === 2) return 'Ecologist';  // 2 green + 1 blue + 1 red
+    if (c.r === 2) return 'Knight';     // 2 red + 1 green + 1 blue
+    if (c.r > c.g && c.r > c.b) return 'Warrior';
+    if (c.g > c.r && c.g > c.b) return 'Shaman';
+    if (c.b > c.r && c.b > c.g) return 'Trader';
     return 'Wanderer';
   }
 

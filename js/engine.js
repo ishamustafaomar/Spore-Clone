@@ -311,7 +311,7 @@ S.engine = (function () {
       if (current && current.exit) current.exit();
       currentName = name;
       current = stages[name];
-      if (!current) { console.error('No stage: ' + name); return; }
+      if (!current) { console.error('No stage: ' + name); current = stages.menu; currentName = 'menu'; }
       particles.length = 0;
       cam.set(0, 0, 1);
       cam.minZoom = 0.3; cam.maxZoom = 3;
