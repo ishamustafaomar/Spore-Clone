@@ -55,6 +55,7 @@ S.engine = (function () {
     canvas.addEventListener('touchstart', function (e) { pos(e); input.mdown = true; input.mclicked = true; S.audio.unlock(); e.preventDefault(); }, { passive: false });
     canvas.addEventListener('touchmove', function (e) { pos(e); e.preventDefault(); }, { passive: false });
     canvas.addEventListener('touchend', function (e) { input.mdown = false; input.mreleased = true; e.preventDefault(); }, { passive: false });
+    canvas.addEventListener('touchcancel', function () { input.mdown = false; input.mreleased = true; input.dragging = false; }, { passive: true });
   }
 
   function key(c) { return !!input.keys[c]; }
@@ -173,8 +174,9 @@ S.engine = (function () {
     pointIn: function (px, py, x, y, w, h) { return px >= x && px <= x + w && py >= y && py <= y + h; },
     button: function (c, x, y, w, h, label, opts) {
       opts = opts || {};
-      var hover = this.pointIn(input.mx, input.my, x, y, w, h) && !opts.disabled;
-      if (hover) input.uiHot = true;
+      var over = this.pointIn(input.mx, input.my, x, y, w, h);
+      if (over) input.uiHot = true; // even disabled buttons block world input
+      var hover = over && !opts.disabled;
       var base = opts.color || '#2b6ea5';
       var fill = opts.disabled ? '#3a4450' : (hover ? S.shade(base, 0.25) : base);
       if (opts.active) fill = S.shade(base, 0.45);
@@ -199,8 +201,9 @@ S.engine = (function () {
     },
     iconButton: function (c, x, y, r, drawIcon, opts) {
       opts = opts || {};
-      var hover = S.dist(input.mx, input.my, x, y) < r && !opts.disabled;
-      if (hover) input.uiHot = true;
+      var over = S.dist(input.mx, input.my, x, y) < r;
+      if (over) input.uiHot = true;
+      var hover = over && !opts.disabled;
       c.save();
       c.beginPath(); c.arc(x, y, r, 0, S.TAU);
       var base = opts.color || '#2b6ea5';
@@ -346,14 +349,18 @@ S.engine = (function () {
     var dt = Math.min((ts - last) / 1000, 0.05);
     last = ts; time += dt; frame++;
     dtGlobal = dt;
-    input.uiHot = false;
 
     // Fade transitions
     if (fade.alpha !== fade.target) {
       var dir = fade.target > fade.alpha ? 1 : -1;
       fade.alpha += dir * fade.speed * dt;
-      if (dir > 0 && fade.alpha >= 1) { fade.alpha = 1; if (fade.cb) { var cb = fade.cb; fade.cb = null; cb(); } }
+      if (dir > 0 && fade.alpha >= 1) fade.alpha = 1;
       if (dir < 0 && fade.alpha <= 0) fade.alpha = 0;
+    }
+    // Fire a completed fade-out's callback even if goto() was called while alpha
+    // was already 1 (otherwise the switch would never happen and updates stall).
+    if (fade.alpha >= 1 && fade.target === 1 && fade.cb) {
+      var cb = fade.cb; fade.cb = null; cb();
     }
     if (shake.t > 0) shake.t = Math.max(0, shake.t - dt * 2.5);
 
@@ -361,6 +368,9 @@ S.engine = (function () {
     if (current) {
       if (fade.alpha < 1 || !fade.cb) current.update(dt);
       cam.update(dt);
+      // Reset between update and draw: update() sees the uiHot computed by the
+      // previous frame's draw, so world input can respect UI hover (the contract).
+      input.uiHot = false;
       current.draw(ctx);
     }
     drawToasts(ctx);

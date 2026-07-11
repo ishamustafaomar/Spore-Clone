@@ -170,6 +170,21 @@ S.spaceStage = (function () {
     st.planet.type = 'lush'; st.planet.T = 3; st.planet.atmo = 3;
     st.planet.inhabited = true; st.planet.empire = -1; st.planet.price = 12;
     st.planet.pirate = false; st.planet.infested = false;
+    // guarantee the homeworld has a neighbor within base warp range: if the
+    // nearest star is too far (possible for far-flung field stars), lay a
+    // chain of bridge stars toward it so a fresh drive can always leave home
+    var ni = -1, nd = 1e9;
+    for (i = 0; i < stars.length; i++) {
+      if (i === homeIdx || stars[i].zone) continue;
+      d = S.dist(st.x, st.y, stars[i].x, stars[i].y);
+      if (d < nd) { nd = d; ni = i; }
+    }
+    if (ni >= 0 && nd > 220) {
+      var steps = Math.ceil(nd / 220);
+      for (var bs = 1; bs < steps; bs++) {
+        stars.push(makeStar(S.lerp(st.x, stars[ni].x, bs / steps), S.lerp(st.y, stars[ni].y, bs / steps), grng, false));
+      }
+    }
     // 7 alien empires on far-flung lush worlds
     var cands = [];
     for (i = 0; i < stars.length; i++) {
@@ -510,7 +525,9 @@ S.spaceStage = (function () {
         if (space < 1) { gToast('full', 4, 'Cargo hold full! Sell spice at a market.', '#ffcf7a'); o.lift = false; o.falling = true; continue; }
         var take = Math.min(o.amt, space);
         spice += take;
-        sys.crates.splice(i, 1);
+        o.amt -= take;
+        if (o.amt <= 0) sys.crates.splice(i, 1);
+        else { o.lift = false; o.falling = true; } // remainder drops back down
         E.burst(sh.x, sh.y + 14, '#e8a63f', 10, 90, 3);
         E.particle({ x: sh.x, y: sh.y - 26, vx: 0, vy: -30, life: 0.9, size: 6, color: '#ffe98a', type: 'text', text: '+' + take + ' spice' });
         S.audio.sfx('coin');
@@ -2041,7 +2058,11 @@ S.spaceStage = (function () {
       if (ui.button(c, x + 14, cy, w - 28, 30, 'Collect stored spice (beam also works)', { size: 12, color: '#c2903a', disabled: stock < 1 || spice >= cargoMax() })) {
         var take = Math.min(stock, cargoMax() - spice);
         spice += take;
-        for (i = 0; i < p.colonies.length; i++) p.colonies[i].stock = 0;
+        var left = take;
+        for (i = 0; i < p.colonies.length && left > 0; i++) {
+          var drain = Math.min(p.colonies[i].stock, left);
+          p.colonies[i].stock -= drain; left -= drain;
+        }
         S.audio.sfx('coin');
         E.toast('+' + Math.floor(take) + ' spice collected.', '#ffe98a');
       }
@@ -2057,7 +2078,7 @@ S.spaceStage = (function () {
       }
       cy += 38;
       if (tradeOpen) {
-        var b5 = price$(p.price * 5);
+        var b5 = p.price * 5; // no trader discount on spice buys: keeps buy >= sell at one market
         if (ui.button(c, x + 14, cy, 86, 28, 'Buy 5  $' + b5, { size: 11, color: '#3fa14f', disabled: money < b5 || spice + 5 > cargoMax() })) {
           money -= b5; spice += 5; S.audio.sfx('coin');
         }

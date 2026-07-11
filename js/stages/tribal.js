@@ -377,10 +377,19 @@ S.tribalStage = (function () {
   }
 
   /* ---------- orders ---------- */
+  // A member walking to the racks hasn't received their tool yet — refund the
+  // prepaid food if a new order overrides the errand.
+  function cancelPendingEquip(m) {
+    if (m.state === 'equip' && m.order && TOOLS[m.order]) {
+      food += TOOLS[m.order].cost;
+      m.order = null;
+    }
+  }
   function orderMove(list, wx, wy) {
     for (var i = 0; i < list.length; i++) {
       var m = list[i];
       var a = i / Math.max(1, list.length) * S.TAU;
+      cancelPendingEquip(m);
       m.state = 'move';
       m.tx = wx + (list.length > 1 ? Math.cos(a) * 26 : 0);
       m.ty = wy + (list.length > 1  ? Math.sin(a) * 18 : 0);
@@ -400,6 +409,7 @@ S.tribalStage = (function () {
       if (riv.tribe.allied) { E.toast(riv.tribe.name + ' are your allies!', '#8af0a0'); orderMove(sel, wx, wy); return; }
       for (i = 0; i < sel.length; i++) {
         m = sel[i];
+        cancelPendingEquip(m);
         m.state = 'attack';
         m.target = riv.member ? { kind: 'rival', tribe: riv.tribe, ref: riv.member } : { kind: 'hut', tribe: riv.tribe };
       }
@@ -408,23 +418,23 @@ S.tribalStage = (function () {
       return;
     }
     if (ani) {
-      for (i = 0; i < sel.length; i++) { m = sel[i]; m.state = 'attack'; m.target = { kind: 'animal', ref: ani }; }
+      for (i = 0; i < sel.length; i++) { m = sel[i]; cancelPendingEquip(m); m.state = 'attack'; m.target = { kind: 'animal', ref: ani }; }
       markerFx(wx, wy, '#ffb45a'); return;
     }
     if (crc) {
-      for (i = 0; i < sel.length; i++) { m = sel[i]; m.state = 'gather'; m.target = { kind: 'carcass', ref: crc }; }
+      for (i = 0; i < sel.length; i++) { m = sel[i]; cancelPendingEquip(m); m.state = 'gather'; m.target = { kind: 'carcass', ref: crc }; }
       markerFx(wx, wy, '#ffd45a'); return;
     }
     if (bsh) {
-      for (i = 0; i < sel.length; i++) { m = sel[i]; m.state = 'gather'; m.target = { kind: 'bush', ref: bsh }; }
+      for (i = 0; i < sel.length; i++) { m = sel[i]; cancelPendingEquip(m); m.state = 'gather'; m.target = { kind: 'bush', ref: bsh }; }
       markerFx(wx, wy, '#a0e878'); return;
     }
     if (fsp) {
-      for (i = 0; i < sel.length; i++) { m = sel[i]; m.state = 'gather'; m.target = { kind: 'fish', ref: fsp }; }
+      for (i = 0; i < sel.length; i++) { m = sel[i]; cancelPendingEquip(m); m.state = 'gather'; m.target = { kind: 'fish', ref: fsp }; }
       markerFx(wx, wy, '#7ac8f0'); return;
     }
     if (S.dist(wx, wy, HUT.x, HUT.y) < 90) {
-      for (i = 0; i < sel.length; i++) { m = sel[i]; m.state = 'return'; m.target = null; }
+      for (i = 0; i < sel.length; i++) { m = sel[i]; cancelPendingEquip(m); m.state = 'return'; m.target = null; }
       markerFx(wx, wy, '#ffe98a'); return;
     }
     orderMove(sel, wx, wy);
@@ -485,7 +495,7 @@ S.tribalStage = (function () {
     if (t.hutHp <= 0) destroyTribe(t);
   }
   function destroyTribe(t) {
-    if (t.dead) return;
+    if (t.dead || t.allied) return; // allies can't be destroyed or double-counted
     t.dead = true;
     t.burning = 0;
     stats.destroyed++;
@@ -503,6 +513,7 @@ S.tribalStage = (function () {
     t.allied = true;
     t.rel = 100;
     t.totemT = 0;
+    t.burning = 0; // a fresh alliance douses any fires
     stats.allied++;
     S.audio.sfx('friend');
     S.audio.sfx('levelup');
@@ -511,7 +522,11 @@ S.tribalStage = (function () {
       E.particle({ x: t.x + S.rr(-40, 40), y: t.y - S.rr(10, 60), vx: 0, vy: -35, life: 1.4, size: 6, color: '#8af0a0', type: 'star' });
     }
     E.toast(t.name + ' is now your ally!', '#8af0a0');
-    for (var k = 0; k < t.members.length; k++) t.members[k].dance = 4;
+    for (var k = 0; k < t.members.length; k++) {
+      t.members[k].dance = 4;
+      t.members[k].raider = false;
+      t.members[k].retreatT = 0;
+    }
     checkWin();
   }
 
@@ -520,7 +535,7 @@ S.tribalStage = (function () {
     var resolved = 0;
     for (var i = 0; i < tribes.length; i++) if (tribes[i].allied || tribes[i].dead) resolved++;
     if (resolved >= tribes.length) {
-      var trait = stats.allied >= 3 ? 'friendly' : (stats.destroyed >= 3 ? 'warlike' : 'mixed');
+      var trait = stats.allied >= 4 ? 'friendly' : (stats.destroyed >= 4 ? 'warlike' : 'mixed');
       winState = { t: 0, trait: trait };
       S.audio.sfx('levelup');
       E.toast('The valley is united under your tribe!', '#ffe98a');
@@ -1755,6 +1770,7 @@ S.tribalStage = (function () {
       var m = sel[i];
       if (m.baby) continue;
       if (m.tool === toolId) continue;
+      cancelPendingEquip(m); // refund a not-yet-collected tool before charging anew
       if (food < TOOLS[toolId].cost) break;
       food -= TOOLS[toolId].cost;
       m.order = toolId;
@@ -1872,12 +1888,22 @@ S.tribalStage = (function () {
     }
 
     /* --- bottom-left: member portraits --- */
+    // The action toolbar draws on top of the portraits; match input to visual
+    // z-order by making portraits ignore the pointer inside the toolbar rect.
+    var selPeek = selected(), toolbarHot = false;
+    if (selPeek.length && !minigame) {
+      var courtPeek = nearestCourtTribe();
+      var bwP = 64, bhP = 46;
+      var totalWP = TOOL_ORDER.length * (bwP + 6) + (courtPeek ? 2 * (110 + 6) : 0);
+      var axP = W / 2 - totalWP / 2, ayP = H - bhP - 14;
+      toolbarHot = ui.pointIn(E.input.mx, E.input.my, axP - 10, ayP - 26, totalWP + 20, bhP + 36);
+    }
     var ps = 48, px = 12, py = H - ps - 40;
     ui.panel(c, 6, py - 8, Math.max(members.length, 1) * (ps + 8) + 14, ps + 42, { r: 12 });
     for (i = 0; i < members.length; i++) {
       var m = members[i];
       var x = px + i * (ps + 8);
-      var hov = ui.pointIn(E.input.mx, E.input.my, x, py, ps, ps);
+      var hov = !toolbarHot && ui.pointIn(E.input.mx, E.input.my, x, py, ps, ps);
       c.save();
       ui.rr(c, x, py, ps, ps, 9);
       c.fillStyle = m.sel ? 'rgba(140,240,160,0.25)' : 'rgba(20,40,60,0.8)';
