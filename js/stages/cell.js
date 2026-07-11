@@ -416,6 +416,7 @@ S.cellStage = (function () {
 
   /* ---------- stage object ---------- */
   return {
+    _debug: function () { return { progress: progress, dnaPts: dnaPts, level: level, hp: player && player.hp, ents: ents && ents.length, px: player && Math.round(player.x), py: player && Math.round(player.y), vx: player && Math.round(player.vx) }; },
     enter: function () {
       E = S.engine;
       t = 0; level = 0; progress = 0; progressNeed = LEVEL_NEED[0];

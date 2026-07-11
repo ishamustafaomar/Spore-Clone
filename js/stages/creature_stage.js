@@ -28,6 +28,7 @@ S.creatureStage = (function () {
 
   var WORLD_W = 3600, WORLD_H = 2200;
   var NEST = { x: 400, y: 1100 };
+  var persist = null;         // survives editor round-trips within a run
 
   var SOCIAL_MOVES = ['sing', 'dance', 'charm', 'pose'];
   var ATTACK_MOVES = ['bite', 'strike', 'spit', 'charge'];
@@ -396,6 +397,7 @@ S.creatureStage = (function () {
 
   /* ---------- stage ---------- */
   return {
+    _debug: function () { return { brain: brain, dnaPts: player && player.dnaPts, hp: player && player.hp, critters: critters.length, species: species.length }; },
     enter: function () {
       E = S.engine;
       t = 0;
@@ -403,6 +405,18 @@ S.creatureStage = (function () {
       genWorld();
       props.push({ kind: 'nest', x: NEST.x, y: NEST.y + 10, seed: 1, sc: 1, fruit: 0 });
       brain = 0; brainLevel = 0; friendCount = 0; killCount = 0;
+      // restore progress after an editor round-trip (same run only)
+      if (persist && persist.seed === S.game.state.seed) {
+        brain = persist.brain; brainLevel = brain;
+        friendCount = persist.friendCount; killCount = persist.killCount;
+        persist.species.forEach(function (ps, i) {
+          if (!species[i]) return;
+          species[i].allied = ps.allied; species[i].extinct = ps.extinct;
+          species[i].friendly = ps.friendly; species[i].killed = ps.killed;
+          if (ps.extinct) critters = critters.filter(function (cr) { return cr.species !== species[i]; });
+        });
+      }
+      persist = null;
       encounter = null; moveTarget = null; respawnT = 0; helpOpen = false;
       spits = []; notesFx = []; abilityCd = {}; evolvePromptT = 0;
       E.cam.set(player.x, player.y - 60, 1);
@@ -722,21 +736,24 @@ S.creatureStage = (function () {
       if (nearNest && respawnT <= 0) {
         player.hp = Math.min(player.maxHp, player.hp + 0.1);
         if (E.ui.button(c, W / 2 - 90, H - 110, 180, 42, 'EVOLVE  (' + player.dnaPts + ' DNA)', { color: '#8a5fc2', size: 14 })) {
-          var self = this;
           S.game.state.dnaPoints = player.dnaPts;
+          persist = {
+            seed: S.game.state.seed,
+            brain: brain, friendCount: friendCount, killCount: killCount,
+            species: species.map(function (sp) { return { allied: sp.allied, extinct: sp.extinct, friendly: sp.friendly, killed: sp.killed }; }),
+          };
+          var oldCost = S.creatureCost(player.dna), oldPts = player.dnaPts;
           E.goto('editor', {
-            mode: 'creature', budget: player.dnaPts + S.creatureCost(player.dna),
+            mode: 'creature', budget: oldPts + oldCost,
             dna: player.dna,
             onDone: function (newDna, cost) {
               S.game.state.dna = newDna;
               S.game.state.speciesName = newDna.name;
-              S.game.state.dnaPoints = Math.max(0, player.dnaPts + S.creatureCost(player.dna) - cost);
+              S.game.state.dnaPoints = Math.max(0, oldPts + oldCost - cost);
               S.game.save();
               E.goto('creature', {});
             },
           });
-          // preserve progress across editor: stash in state
-          this._stash = { brain: brain, friendCount: friendCount, killCount: killCount };
         }
       }
       if (evolvePromptT > 0 && !nearNest) {

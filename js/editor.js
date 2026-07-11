@@ -100,6 +100,7 @@ S.editorStage = (function () {
 
   /* ---------- stage ---------- */
   return {
+    _debug: function () { return { parts: dna && dna.parts.length, spine: dna && dna.spine.length, cost: dna && cost(), name: dna && dna.name }; },
     enter: function (p) {
       E = S.engine;
       params = p || {};

@@ -243,15 +243,34 @@ S.game = (function () {
       c.beginPath(); c.arc(0, 0, pr, 0, S.TAU); c.fill();
       c.save();
       c.beginPath(); c.arc(0, 0, pr, 0, S.TAU); c.clip();
-      c.fillStyle = 'rgba(120, 200, 90, 0.75)';
-      for (var i = 0; i < 8; i++) {
-        var a = i * 2.4 + this.t * 0.02;
+      // noise continents, slowly rotating
+      var rot = this.t * 0.04;
+      var step = Math.max(6, pr / 22);
+      for (var gy = -pr; gy < pr; gy += step) {
+        for (var gx = -pr; gx < pr; gx += step) {
+          if (gx * gx + gy * gy > pr * pr) continue;
+          var n = S.fbm2(gx / pr * 3 + rot, gy / pr * 3, 4);
+          if (n > 0.52) {
+            c.fillStyle = n > 0.62 ? 'rgba(96, 168, 74, 0.9)' : 'rgba(130, 196, 98, 0.8)';
+            c.beginPath(); c.arc(gx, gy, step * 0.75, 0, S.TAU); c.fill();
+          }
+        }
+      }
+      // drifting cloud wisps
+      c.fillStyle = 'rgba(255,255,255,0.22)';
+      for (var cl = 0; cl < 7; cl++) {
+        var ca = cl * 0.9 + this.t * 0.03;
         c.beginPath();
-        c.ellipse(Math.cos(a) * pr * 0.6, Math.sin(a) * pr * 0.6, pr * 0.28, pr * 0.16, a, 0, S.TAU);
+        c.ellipse(Math.cos(ca) * pr * 0.55, Math.sin(ca * 1.3) * pr * 0.55, pr * 0.3, pr * 0.07, ca, 0, S.TAU);
         c.fill();
       }
-      c.fillStyle = 'rgba(255,255,255,0.16)';
+      c.fillStyle = 'rgba(255,255,255,0.14)';
       c.beginPath(); c.ellipse(-pr * 0.15, -pr * 0.3, pr * 0.75, pr * 0.4, 0.4, 0, S.TAU); c.fill();
+      // terminator shadow
+      var sg = c.createRadialGradient(pr * 0.5, pr * 0.4, pr * 0.2, pr * 0.3, pr * 0.3, pr * 1.4);
+      sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(2,8,18,0.75)');
+      c.fillStyle = sg;
+      c.beginPath(); c.arc(0, 0, pr, 0, S.TAU); c.fill();
       c.restore();
       c.restore();
 

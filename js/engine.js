@@ -360,6 +360,7 @@ S.engine = (function () {
     ctx.clearRect(0, 0, W, H);
     if (current) {
       if (fade.alpha < 1 || !fade.cb) current.update(dt);
+      cam.update(dt);
       current.draw(ctx);
     }
     drawToasts(ctx);
