@@ -557,7 +557,8 @@ window.S = window.S || {};
     var mouthChoices = social ? ['m_muncher', 'm_flute', 'm_gob', 'm_needle'] : ['m_beak', 'm_croc', 'm_gob'];
     parts.push({ id: rng.pick(mouthChoices), seg: 0, ang: rng.range(0.1, 0.45), sc: rng.range(0.8, 1.2), mirror: false });
     parts.push({ id: rng.pick(['e_dot', 'e_stalk', 'e_big', 'e_mean']), seg: 0, ang: rng.range(-1.5, -0.9), sc: rng.range(0.8, 1.3), mirror: rng.chance(0.7) });
-    if (opts.legs !== false && rng.chance(0.9)) {
+    var legRoll = rng.chance(0.9); // roll unconditionally so seeded sequences stay stable
+    if (opts.legs === true || (opts.legs !== false && legRoll)) {
       var footId = rng.pick(['f_nub', 'f_hoof', 'f_tap', 'f_spring']);
       parts.push({ id: footId, seg: 1, ang: Math.PI / 2, sc: rng.range(0.8, 1.2), mirror: true });
       if (segN > 3) parts.push({ id: footId, seg: segN - 2, ang: Math.PI / 2, sc: rng.range(0.8, 1.2), mirror: true });

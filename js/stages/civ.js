@@ -880,7 +880,13 @@ S.civStage = (function () {
         cine.idx++;
       }
     } else if (cine.t > 1.2) {
-      cine.on = false;
+      // cities captured by AI mid-cinematic aren't in the snapshot; sweep again
+      var j;
+      for (j = 0; j < cities.length; j++) {
+        if (cities[j].owner !== 0 && cine.list.indexOf(j) < 0) cine.list.push(j);
+      }
+      if (cine.idx < cine.list.length) cine.t = 0;
+      else cine.on = false;
     }
   }
 

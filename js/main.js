@@ -140,6 +140,7 @@ S.game = (function () {
     return function (dna, spent) {
       state.dna = dna;
       state.speciesName = dna.name;
+      state.dnaPoints = Math.max(0, state.dnaPoints - (spent || 0));
       saveNow();
       gotoStage(stageName);
     };
@@ -159,16 +160,16 @@ S.game = (function () {
 
   /* ---------- Intro interstitial stage ---------- */
   var intro = {
-    p: null, t: 0,
-    enter: function (p) { this.p = p; this.t = 0; S.audio.music('menu'); },
+    p: null, t: 0, fired: false,
+    enter: function (p) { this.p = p; this.t = 0; this.fired = false; S.audio.music('menu'); },
     update: function (dt) {
       this.t += dt;
       var E2 = S.engine;
-      if ((this.t > 1 && (E2.input.mclicked || E2.keyPressed('Space') || E2.keyPressed('Enter'))) || this.t > 6) {
+      if (!this.fired && ((this.t > 1 && (E2.input.mclicked || E2.keyPressed('Space') || E2.keyPressed('Enter'))) || this.t > 6)) {
+        this.fired = true;
         E2.input.mclicked = false;
         if (this.p.next === 'editor') E2.goto('editor', this.p.params);
         else E2.goto(this.p.next, this.p.params || {});
-        this.p.next = '_';
       }
     },
     draw: function (c) {

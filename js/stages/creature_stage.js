@@ -413,8 +413,17 @@ S.creatureStage = (function () {
           if (!species[i]) return;
           species[i].allied = ps.allied; species[i].extinct = ps.extinct;
           species[i].friendly = ps.friendly; species[i].killed = ps.killed;
-          if (ps.extinct) critters = critters.filter(function (cr) { return cr.species !== species[i]; });
+          if (ps.extinct) {
+            critters = critters.filter(function (cr) { return cr.species !== species[i]; });
+          } else if (ps.alive !== undefined) {
+            // trim respawned members back down to how many were actually left
+            var extra = critters.filter(function (cr) { return cr.species === species[i]; }).length - ps.alive;
+            for (var ci = critters.length - 1; ci >= 0 && extra > 0; ci--) {
+              if (critters[ci].species === species[i]) { critters.splice(ci, 1); extra--; }
+            }
+          }
         });
+        if (persist.epicDead) { critters = critters.filter(function (cr) { return !cr.epic; }); epic = null; }
       }
       persist = null;
       encounter = null; moveTarget = null; respawnT = 0; helpOpen = false;
@@ -432,6 +441,19 @@ S.creatureStage = (function () {
       Object.keys(abilityCd).forEach(function (k) { abilityCd[k] = Math.max(0, abilityCd[k] - dt); });
       if (player.moodT > 0) { player.moodT -= dt; if (player.moodT <= 0) player.mood = 'idle'; }
       evolvePromptT = Math.max(0, evolvePromptT - dt);
+
+      // pack members chip in during fights (dt-timed, not frame-tied)
+      if (encounter && encounter.mode === 'fight' && posse.length) {
+        encounter.posseT = (encounter.posseT === undefined ? 1 : encounter.posseT) - dt;
+        if (encounter.posseT <= 0 && encounter.target) {
+          encounter.posseT = 1;
+          dealDamage(encounter.target, posse.length * 2);
+        }
+      }
+      // resting at the nest heals
+      if (respawnT <= 0 && S.dist(player.x, player.y, NEST.x, NEST.y) < 200) {
+        player.hp = Math.min(player.maxHp, player.hp + 6 * dt);
+      }
 
       if (respawnT > 0) {
         respawnT -= dt;
@@ -508,7 +530,7 @@ S.creatureStage = (function () {
           cr.facing = player.x > cr.x ? 1 : -1;
           if (ed > 90 * (cr.epic ? 2.2 : 1)) {
             var ca = S.angleTo(cr.x, cr.y, player.x, player.y);
-            cr.vx = Math.cos(ca) * (60 + cr.species ? cr.species.power * 20 : 80);
+            cr.vx = Math.cos(ca) * (cr.species ? 60 + cr.species.power * 20 : 80);
             cr.vy = Math.sin(ca) * 60;
           } else {
             cr.vx = cr.vy = 0;
@@ -734,13 +756,18 @@ S.creatureStage = (function () {
       // nest actions
       var nearNest = S.dist(player.x, player.y, NEST.x, NEST.y) < 200;
       if (nearNest && respawnT <= 0) {
-        player.hp = Math.min(player.maxHp, player.hp + 0.1);
         if (E.ui.button(c, W / 2 - 90, H - 110, 180, 42, 'EVOLVE  (' + player.dnaPts + ' DNA)', { color: '#8a5fc2', size: 14 })) {
           S.game.state.dnaPoints = player.dnaPts;
           persist = {
             seed: S.game.state.seed,
             brain: brain, friendCount: friendCount, killCount: killCount,
-            species: species.map(function (sp) { return { allied: sp.allied, extinct: sp.extinct, friendly: sp.friendly, killed: sp.killed }; }),
+            epicDead: !epic,
+            species: species.map(function (sp) {
+              return {
+                allied: sp.allied, extinct: sp.extinct, friendly: sp.friendly, killed: sp.killed,
+                alive: critters.filter(function (cr) { return cr.species === sp; }).length,
+              };
+            }),
           };
           var oldCost = S.creatureCost(player.dna), oldPts = player.dnaPts;
           E.goto('editor', {
@@ -873,11 +900,6 @@ S.creatureStage = (function () {
         if (posse.length) E.ui.text(c, 'pack: +' + posse.length + ' helping!', px + pw - 20, py + 108, { size: 11, align: 'right', color: '#9fe8a9' });
       }
       if (E.ui.button(c, px + pw - 34, py + 8, 26, 26, 'x', { size: 13, r: 13, color: '#5a5a66' })) endEncounter();
-
-      // posse combat assistance (tick during fight)
-      if (enc.mode === 'fight' && posse.length && (E.frame % 60) === 0) {
-        dealDamage(cr, posse.length * 2);
-      }
     },
   };
 })();

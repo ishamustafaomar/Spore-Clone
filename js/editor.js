@@ -88,6 +88,7 @@ S.editorStage = (function () {
   }
 
   function startNameEdit() {
+    if (keyListener) window.removeEventListener('keydown', keyListener);
     nameEditing = true;
     keyListener = function (e) {
       if (!nameEditing) return;
@@ -123,6 +124,9 @@ S.editorStage = (function () {
 
       var m = E.input;
       var loc = localFromScreen(m.mx, m.my);
+
+      // modal help overlay: no world interaction underneath
+      if (helpOpen) { E.updateParticles(dt); return; }
 
       // wheel: resize selected/hovered part, else fatten hovered segment
       if (m.wheel !== 0 && !m.uiHot) {
@@ -208,7 +212,7 @@ S.editorStage = (function () {
         dragPart = null;
       }
       if (E.keyPressed('Delete') || E.keyPressed('Backspace')) {
-        if (!nameEditing && selected >= 0) { dna.parts.splice(selected, 1); selected = -1; S.audio.sfx('partRemove'); }
+        if (!nameEditing && selected >= 0) { dna.parts.splice(selected, 1); selected = -1; grabbed = null; S.audio.sfx('partRemove'); }
       }
       E.updateParticles(dt);
     },
@@ -332,7 +336,10 @@ S.editorStage = (function () {
         var bw = (PAL_W - 48) / 2, bh = 98;
         var hov2 = E.ui.pointIn(E.input.mx, E.input.my, px, py, bw, bh);
         if (hov2) E.input.uiHot = true;
-        var afford = params.mode === 'sandbox' || remaining() >= p.cost * 0.5;
+        // auto-mirrored categories drop as a pair, which costs 1.75x (see S.creatureCost)
+        var mir = p.cat === 'eye' || p.cat === 'foot' || p.cat === 'grasper' || p.cat === 'wing';
+        var price = Math.round(p.cost * (mir ? 1.75 : 1));
+        var afford = params.mode === 'sandbox' || remaining() >= price;
         E.ui.rr(c, px, py, bw, bh, 12);
         c.fillStyle = hov2 && afford ? 'rgba(70,130,180,0.55)' : 'rgba(20,42,64,0.8)';
         c.fill();
@@ -342,7 +349,7 @@ S.editorStage = (function () {
         c.drawImage(thumb, px + bw / 2 - 28, py + 4);
         c.globalAlpha = 1;
         E.ui.text(c, p.name, px + bw / 2, py + 72, { size: 11, align: 'center', color: afford ? '#e8f4ff' : '#8899aa' });
-        E.ui.text(c, p.cost + ' DNA', px + bw / 2, py + 88, { size: 11, bold: true, align: 'center', color: afford ? '#9fe8a9' : '#c98080' });
+        E.ui.text(c, price + ' DNA' + (mir ? ' (pair)' : ''), px + bw / 2, py + 88, { size: 11, bold: true, align: 'center', color: afford ? '#9fe8a9' : '#c98080' });
         if (hov2) {
           if (E.input.mclicked && afford) { dragPart = { id: p.id }; E.input.mclicked = false; S.audio.sfx('hover'); }
           if (!dragPart) E.ui.tooltip(c, p.name + '\n' + p.desc, E.input.mx + 14, E.input.my + 8);

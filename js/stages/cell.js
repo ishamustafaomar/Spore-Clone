@@ -595,7 +595,9 @@ S.cellStage = (function () {
         ents.forEach(function (e2) { counts[e2.kind]++; });
         var rng = S.rand;
         function near() {
-          var a = rng.range(0, S.TAU), r = rng.range(700, 1400) / E.cam.zoom;
+          // at least half the screen diagonal away so spawns are always offscreen
+          var a = rng.range(0, S.TAU);
+          var r = Math.max(rng.range(700, 1400), Math.hypot(E.W, E.H) / 2 + 80) / E.cam.zoom;
           return { x: player.x + Math.cos(a) * r, y: player.y + Math.sin(a) * r };
         }
         if (counts.plant < 55) { var p1 = near(); spawnNpc('plant', p1.x, p1.y); }
