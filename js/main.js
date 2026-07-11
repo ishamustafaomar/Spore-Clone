@@ -204,12 +204,21 @@ S.game = (function () {
       drawStars(c, W, H, 1);
       // swirling galaxy core
       c.save();
-      c.translate(W / 2, H * 0.35);
-      for (var i = 0; i < 60; i++) {
-        var a = i / 60 * S.TAU * 3 + this.t * 0.2;
-        var r = 10 + i * 2.2;
-        c.fillStyle = S.hsl(200 + i * 2, 80, 60, 0.5 - i * 0.006);
-        c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r * 0.5, 3, 0, S.TAU); c.fill();
+      c.translate(W / 2, H * 0.32);
+      var gsc = Math.min(W, H) / 850;
+      // glowing core
+      var cg = c.createRadialGradient(0, 0, 2, 0, 0, 70 * gsc);
+      cg.addColorStop(0, 'rgba(255,245,200,0.95)');
+      cg.addColorStop(0.4, 'rgba(180,200,255,0.5)');
+      cg.addColorStop(1, 'rgba(180,200,255,0)');
+      c.fillStyle = cg;
+      c.beginPath(); c.arc(0, 0, 70 * gsc, 0, S.TAU); c.fill();
+      for (var i = 0; i < 160; i++) {
+        var a = i / 160 * S.TAU * 4 + this.t * 0.15;
+        var r = (12 + i * 1.7) * gsc;
+        var tw = 0.6 + Math.sin(this.t * 2 + i) * 0.4;
+        c.fillStyle = S.hsl(190 + (i % 5) * 14, 85, 55 + tw * 20, (0.65 - i * 0.0034) * tw + 0.08);
+        c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r * 0.42, (2.6 - i * 0.008) * gsc, 0, S.TAU); c.fill();
       }
       c.restore();
       E2.ui.text(c, 'YOU REACHED THE GALACTIC CORE', W / 2, H * 0.58, { size: 34, bold: true, align: 'center', color: '#ffe98a' });
