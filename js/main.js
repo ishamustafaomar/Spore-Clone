@@ -229,6 +229,32 @@ S.game = (function () {
     },
   };
 
+  /* Seamless cylindrical planet texture, baked once. */
+  function bakePlanetTexture() {
+    var w = 720, h = 360;
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var c = cv.getContext('2d');
+    c.fillStyle = '#1f5e8e';
+    c.fillRect(0, 0, w, h);
+    var step = 5;
+    for (var y = 0; y < h; y += step) {
+      for (var x = 0; x < w; x += step) {
+        var u = x / w * S.TAU, v = y / h;
+        var n = S.fbm2(Math.cos(u) * 1.6 + 3, Math.sin(u) * 1.6 + v * 3.2, 4);
+        if (n > 0.5) {
+          var deep = S.smoothstep((n - 0.5) * 8);
+          c.fillStyle = S.mixHex('#82c462', '#4f8f3d', deep);
+          c.beginPath(); c.arc(x, y, step * 0.85, 0, S.TAU); c.fill();
+        } else if (n > 0.47) {
+          c.fillStyle = 'rgba(140, 200, 220, 0.5)'; // shallows
+          c.beginPath(); c.arc(x, y, step * 0.8, 0, S.TAU); c.fill();
+        }
+      }
+    }
+    return cv;
+  }
+
   /* ---------- Starfield helper (shared by menu/intro/space) ---------- */
   function drawStars(c, W, H, alpha) {
     c.save();
@@ -245,12 +271,14 @@ S.game = (function () {
 
   /* ---------- Main menu ---------- */
   var menu = {
-    t: 0, demoDna: null,
+    t: 0, demoDna: null, planetTex: null,
     enter: function () {
       this.t = 0;
       S.audio.music('menu');
-      this.demoDna = state.dna || S.randomCreature(new S.RNG(42), {});
       this.hasSave = !!E.load();
+      if (this.hasSave) tryLoad(); // reflect unlocked stages on the menu
+      this.demoDna = state.dna || S.randomCreature(new S.RNG(42), {});
+      if (!this.planetTex) this.planetTex = bakePlanetTexture();
     },
     update: function (dt) { this.t += dt; },
     draw: function (c) {
@@ -270,18 +298,14 @@ S.game = (function () {
       c.beginPath(); c.arc(0, 0, pr, 0, S.TAU); c.fill();
       c.save();
       c.beginPath(); c.arc(0, 0, pr, 0, S.TAU); c.clip();
-      // noise continents, slowly rotating
-      var rot = this.t * 0.04;
-      var step = Math.max(6, pr / 22);
-      for (var gy = -pr; gy < pr; gy += step) {
-        for (var gx = -pr; gx < pr; gx += step) {
-          if (gx * gx + gy * gy > pr * pr) continue;
-          var n = S.fbm2(gx / pr * 3 + rot, gy / pr * 3, 4);
-          if (n > 0.52) {
-            c.fillStyle = n > 0.62 ? 'rgba(96, 168, 74, 0.9)' : 'rgba(130, 196, 98, 0.8)';
-            c.beginPath(); c.arc(gx, gy, step * 0.75, 0, S.TAU); c.fill();
-          }
-        }
+      // baked continents scroll slowly across the disc (planet rotation)
+      if (this.planetTex) {
+        var tw = pr * 4, th = pr * 2;
+        var off = (this.t * pr * 0.02) % tw;
+        c.globalAlpha = 0.9;
+        c.drawImage(this.planetTex, -off - pr, -pr, tw, th);
+        c.drawImage(this.planetTex, -off - pr + tw, -pr, tw, th);
+        c.globalAlpha = 1;
       }
       // drifting cloud wisps
       c.fillStyle = 'rgba(255,255,255,0.22)';
