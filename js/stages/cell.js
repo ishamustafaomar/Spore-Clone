@@ -108,6 +108,7 @@ S.cellStage = (function () {
   function gainProgress(v, x, y) {
     progress += v;
     dnaPts += Math.round(v);
+    player.hp = Math.min(player.maxHp, player.hp + 1); // food heals, like the classic
     E.particle({ x: x, y: y, vx: 0, vy: -30, life: 0.8, size: 6, color: '#c6ff9e', type: 'text', text: '+' + Math.round(v) });
     if (progress >= progressNeed) levelUp();
   }
@@ -135,7 +136,7 @@ S.cellStage = (function () {
   function brainTime() {
     var trait = plantsEaten > meatEaten * 2 ? 'herb' : meatEaten > plantsEaten * 2 ? 'carn' : 'omni';
     S.game.state.history.cell = trait;
-    S.game.state.dnaPoints = 150 + Math.round(dnaPts * 0.5);
+    S.game.state.dnaPoints = 240 + Math.round(dnaPts * 0.5);
     S.game.state.cell = { diet: trait, parts: S.clone(player.parts) };
     E.toast('Your brain is growing!', '#ffe98a');
     S.audio.sfx('levelup');
@@ -393,7 +394,7 @@ S.cellStage = (function () {
       }
       E.ui.text(c, p.name, bx + bw / 2, byy + 22, { size: 14, bold: true, align: 'center' });
       E.ui.text(c, p.type === 'mouth' ? (p.diet === 'herb' ? 'eats plants' : p.diet === 'carn' ? 'eats meat' : 'eats anything') : p.type, bx + bw / 2, byy + 42, { size: 12, align: 'center', color: '#9fc6e8' });
-      E.ui.text(c, owned ? (p.type === 'mouth' ? 'EQUIPPED' : 'sell +' + Math.round(p.cost / 2)) : p.cost + ' DNA', bx + bw / 2, byy + 64, { size: 12, bold: true, align: 'center', color: owned ? '#c6ff9e' : afford ? '#9fe8a9' : '#c98080' });
+      E.ui.text(c, owned ? (p.type === 'mouth' ? 'EQUIPPED' : 'sell +' + p.cost) : p.cost + ' DNA', bx + bw / 2, byy + 64, { size: 12, bold: true, align: 'center', color: owned ? '#c6ff9e' : afford ? '#9fe8a9' : '#c98080' });
       if (hov) {
         E.ui.tooltip(c, p.desc, E.input.mx + 14, E.input.my + 10);
         if (E.input.mclicked) {
@@ -404,7 +405,7 @@ S.cellStage = (function () {
           } else {
             var listName = p.type === 'move' ? 'move' : 'attack';
             var lst = player.parts[listName];
-            if (owned) { lst.splice(lst.indexOf(p.id), 1); dnaPts += Math.round(p.cost / 2); S.audio.sfx('partRemove'); }
+            if (owned) { lst.splice(lst.indexOf(p.id), 1); dnaPts += p.cost; S.audio.sfx('partRemove'); }
             else if (afford) { dnaPts -= p.cost; lst.push(p.id); S.audio.sfx('partPlace'); }
             else S.audio.sfx('error');
           }

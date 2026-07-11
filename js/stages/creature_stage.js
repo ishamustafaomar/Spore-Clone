@@ -788,7 +788,7 @@ S.creatureStage = (function () {
         return S.dist(p.x, p.y, player.x, player.y) < 90 &&
           ((p.kind === 'bush' && p.fruit > 0 && player.stats.diet !== 'carn') || (p.kind === 'meat' && p.fruit > 0 && player.stats.diet !== 'herb'));
       });
-      if (canEatHere) E.ui.text(c, 'press E to eat', W / 2, H - 74, { size: 15, bold: true, align: 'center', color: '#ffe98a' });
+      if (canEatHere) E.ui.text(c, 'press E to eat', W / 2, H - 128, { size: 15, bold: true, align: 'center', color: '#ffe98a' });
 
       // menu + help buttons
       if (E.ui.iconButton(c, W - 36, 32, 15, function (cc) {

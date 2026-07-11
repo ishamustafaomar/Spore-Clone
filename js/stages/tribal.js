@@ -56,6 +56,7 @@ S.tribalStage = (function () {
   var animalTimer = 20;
   var nightWaveDone = false;
   var equipFlash = 0;      // HUD juice timer
+  var hudHot = false;      // uiHot captured at end of last draw (engine clears it before update)
 
   function traits() { return S.game && S.game.traits ? S.game.traits() : { tribalFoodBonus: 0, tribalRaidBonus: 0 }; }
 
@@ -281,7 +282,7 @@ S.tribalStage = (function () {
 
     // fishing spots on shores
     function shoreSpot(w, ang) {
-      return { id: nextId++, x: w.x + Math.cos(ang) * (w.r - 26), y: w.y + Math.sin(ang) * (w.r - 26) * 0.82, wob: S.rr(0, 6) };
+      return { id: nextId++, x: w.x + Math.cos(ang) * (w.r - 6), y: w.y + Math.sin(ang) * (w.r - 6) * 0.82, wob: S.rr(0, 6) };
     }
     fishSpots.push(shoreSpot(LAKE, Math.PI * 0.75));
     fishSpots.push(shoreSpot(LAKE, Math.PI * 1.05));
@@ -580,18 +581,19 @@ S.tribalStage = (function () {
       var tg = m.target;
       if (!tg) { m.state = 'idle'; return; }
       if (m.carry >= (m.baby ? 5 : CARRY_CAP)) { m.state = 'return'; return; }
-      var gx, gy, ok = true;
+      var gx, gy, ok = true, grange = 26;
       if (tg.kind === 'bush') {
         if (tg.ref.amount <= 0) ok = false;
         gx = tg.ref.x; gy = tg.ref.y + 14;
       } else if (tg.kind === 'fish') {
-        gx = tg.ref.x; gy = tg.ref.y + 20;
+        gx = tg.ref.x; gy = tg.ref.y;
+        grange = 64; // fish from the shore
       } else if (tg.kind === 'carcass') {
         if (carcasses.indexOf(tg.ref) < 0 || tg.ref.food <= 0) ok = false;
         gx = tg.ref.x; gy = tg.ref.y + 8;
       }
       if (!ok) { m.state = m.carry > 0 ? 'return' : 'idle'; m.target = null; return; }
-      if (S.dist(m.x, m.y, gx, gy) > 26) { moveToward(m, gx, gy, dt, speed); return; }
+      if (S.dist(m.x, m.y, gx, gy) > grange) { moveToward(m, gx, gy, dt, speed); return; }
       m.walk = S.approach(m.walk, 0, 8, dt);
       if (m.gatherCd <= 0) {
         m.gatherCd = tg.kind === 'fish' ? 2.0 : 1.2;
@@ -990,7 +992,7 @@ S.tribalStage = (function () {
     if (E.key('KeyS') || E.key('ArrowDown')) mvy += 1;
     if (E.key('KeyA') || E.key('ArrowLeft')) mvx -= 1;
     if (E.key('KeyD') || E.key('ArrowRight')) mvx += 1;
-    if (!minigame && !E.input.uiHot) {
+    if (!minigame && !E.input.uiHot && !hudHot) {
       var edge = 24;
       if (E.input.mx < edge) mvx -= 1;
       if (E.input.mx > E.W - edge) mvx += 1;
@@ -1006,7 +1008,7 @@ S.tribalStage = (function () {
 
     /* --- selection (left click / drag box) --- */
     if (!minigame && !showHelp) {
-      if (E.input.mclicked && !E.input.uiHot) {
+      if (E.input.mclicked && !E.input.uiHot && !hudHot) {
         dragSel.active = true;
         dragSel.x0 = E.input.mx; dragSel.y0 = E.input.my;
       }
@@ -1032,7 +1034,7 @@ S.tribalStage = (function () {
         }
       }
       /* --- right-click orders --- */
-      if (E.input.mrightClicked && !E.input.uiHot) {
+      if (E.input.mrightClicked && !E.input.uiHot && !hudHot) {
         var wo = E.mouseWorld();
         issueOrder(wo.x, wo.y);
       }
@@ -1508,6 +1510,586 @@ S.tribalStage = (function () {
       c.fillText('baby', m.x, m.y - h - 18);
     }
   }
-  /*==CHUNK5==*/
+  /* ---------- main draw ---------- */
+  function draw(c) {
+    var W = E.W, H = E.H;
+    // sky backdrop behind world edges
+    var night = nightAmount();
+    var skyTop = S.mixHex('#8fd4e8', '#0c1430', night);
+    var skyBot = S.mixHex('#bfe8d0', '#182848', night);
+    var bg = c.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, skyTop); bg.addColorStop(1, skyBot);
+    c.fillStyle = bg; c.fillRect(0, 0, W, H);
+
+    c.save();
+    E.cam.apply(c);
+
+    // ground
+    if (terrainCv) c.drawImage(terrainCv, 0, 0);
+
+    // cloud shadows on ground
+    var i;
+    for (i = 0; i < clouds.length; i++) drawCloudShadow(c, clouds[i]);
+
+    // fishing ripples (flat on water)
+    for (i = 0; i < fishSpots.length; i++) drawFishSpot(c, fishSpots[i]);
+
+    /* --- y-sorted entity pass --- */
+    var list = [];
+    for (i = 0; i < trees.length; i++) list.push({ y: trees[i].y, kind: 'tree', ref: trees[i] });
+    for (i = 0; i < bushes.length; i++) list.push({ y: bushes[i].y, kind: 'bush', ref: bushes[i] });
+    for (i = 0; i < members.length; i++) list.push({ y: members[i].y, kind: 'member', ref: members[i] });
+    for (i = 0; i < animals.length; i++) list.push({ y: animals[i].y, kind: 'animal', ref: animals[i] });
+    for (i = 0; i < carcasses.length; i++) list.push({ y: carcasses[i].y, kind: 'carcass', ref: carcasses[i] });
+    list.push({ y: HUT.y, kind: 'playerhut', ref: HUT });
+    list.push({ y: HUT.y + 55, kind: 'firepit', ref: HUT });
+    list.push({ y: HUT.y + 36, kind: 'rack1', ref: HUT });
+    list.push({ y: HUT.y + 36, kind: 'rack2', ref: HUT });
+    for (i = 0; i < tribes.length; i++) {
+      var tb = tribes[i];
+      if (!tb.dead) {
+        list.push({ y: tb.y, kind: 'rivalhut', ref: tb });
+        for (var k = 0; k < tb.members.length; k++) list.push({ y: tb.members[k].y, kind: 'rival', ref: tb.members[k], tribe: tb });
+      } else {
+        list.push({ y: tb.y, kind: 'ruin', ref: tb });
+      }
+    }
+    list.sort(function (a, b) { return a.y - b.y; });
+
+    for (i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (it.kind === 'tree') drawTree(c, it.ref);
+      else if (it.kind === 'bush') drawBush(c, it.ref);
+      else if (it.kind === 'member') drawMemberWorld(c, it.ref);
+      else if (it.kind === 'playerhut') {
+        drawHutAt(c, HUT.x, HUT.y, '#3fa14f', { r: 60 });
+        // banner
+        c.save();
+        c.translate(HUT.x + 66, HUT.y - 10);
+        c.strokeStyle = '#7a5a3a'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(0, 20); c.lineTo(0, -58); c.stroke();
+        var wave = Math.sin(E.time * 3) * 4;
+        c.fillStyle = '#3fa14f';
+        c.beginPath(); c.moveTo(0, -58); c.quadraticCurveTo(16, -54 + wave, 30, -50 + wave); c.lineTo(28, -40 + wave); c.quadraticCurveTo(14, -44 + wave * 0.5, 0, -42); c.closePath(); c.fill();
+        c.restore();
+      }
+      else if (it.kind === 'firepit') drawFirePit(c, HUT.x, HUT.y + 55);
+      else if (it.kind === 'rack1') drawRack(c, HUT.x + 95, HUT.y + 30, 'weapon');
+      else if (it.kind === 'rack2') drawRack(c, HUT.x - 95, HUT.y + 30, 'music');
+      else if (it.kind === 'rivalhut') {
+        var t2 = it.ref;
+        drawHutAt(c, t2.x, t2.y, t2.color, { hp: t2.hutHp, hpMax: t2.hutMax, burning: t2.burning > 0, flash: t2.hitFlash > 0 });
+        if (t2.allied) drawTotem(c, t2.x + 62, t2.y + 26, t2.totemT);
+        // relationship bar above hut (when camera reasonably close)
+        var cd = S.dist(E.cam.x, E.cam.y, t2.x, t2.y);
+        if (cd < 700 / E.cam.zoom) {
+          var bw = 84, bx = t2.x - bw / 2, byy = t2.y - 105;
+          c.fillStyle = 'rgba(8,18,30,0.75)';
+          S.engine.ui.rr(c, bx - 4, byy - 16, bw + 8, 30, 8); c.fill();
+          c.fillStyle = '#e8f4ff'; c.font = 'bold 11px Trebuchet MS'; c.textAlign = 'center';
+          c.fillText(t2.name, t2.x, byy - 5);
+          c.fillStyle = 'rgba(0,0,0,0.6)';
+          S.engine.ui.rr(c, bx, byy, bw, 8, 4); c.fill();
+          var frac = (t2.rel + 100) / 200;
+          var relCol = t2.rel >= 0 ? S.mixHex('#c8c85a', '#5ae06a', t2.rel / 100) : S.mixHex('#c8c85a', '#e05a5a', -t2.rel / 100);
+          if (frac > 0.02) { S.engine.ui.rr(c, bx + 1, byy + 1, (bw - 2) * frac, 6, 3); c.fillStyle = relCol; c.fill(); }
+          // ally threshold notch
+          c.fillStyle = 'rgba(255,255,255,0.8)';
+          c.fillRect(bx + bw * ((ALLY_REL + 100) / 200) - 1, byy - 2, 2, 12);
+          if (t2.allied) {
+            c.fillStyle = '#8af0a0'; c.font = 'bold 11px Trebuchet MS';
+            c.fillText('ALLIED', t2.x, byy + 22);
+          }
+          // hut hp when damaged
+          if (t2.hutHp < t2.hutMax) {
+            c.fillStyle = 'rgba(0,0,0,0.6)';
+            S.engine.ui.rr(c, bx, byy + 12, bw, 6, 3); c.fill();
+            c.fillStyle = '#e08a5a';
+            S.engine.ui.rr(c, bx + 1, byy + 13, Math.max(2, (bw - 2) * (t2.hutHp / t2.hutMax)), 4, 2); c.fill();
+          }
+        }
+      }
+      else if (it.kind === 'ruin') {
+        var rt = it.ref;
+        c.save();
+        c.translate(rt.x, rt.y);
+        c.fillStyle = 'rgba(0,0,0,0.2)';
+        c.beginPath(); c.ellipse(0, 16, 60, 20, 0, 0, S.TAU); c.fill();
+        c.fillStyle = '#4a4a52'; c.strokeStyle = '#33333a'; c.lineWidth = 2;
+        c.beginPath(); c.moveTo(-40, 14); c.lineTo(-20, -18); c.lineTo(-4, 10); c.closePath(); c.fill(); c.stroke();
+        c.beginPath(); c.moveTo(0, 12); c.lineTo(22, -12); c.lineTo(38, 12); c.closePath(); c.fill(); c.stroke();
+        // wisps of smoke
+        if (Math.random() < 0.02) {
+          E.particle({ x: rt.x + S.rr(-20, 20), y: rt.y - 6, vx: 0, vy: -20, life: 2, size: 7, color: 'rgba(90,90,100,0.4)', type: 'circle' });
+        }
+        c.restore();
+      }
+      else if (it.kind === 'rival') {
+        var rv = it.ref, trb = it.tribe;
+        var mood2 = rv.dance > 0 ? 'dance' : (rv.raider ? 'attack' : 'idle');
+        S.drawCreature(c, trb.dna, {
+          x: rv.x, y: rv.y, scale: 0.48, facing: rv.facing, t: E.time + rv.id * 0.71,
+          walk: rv.walk, phase: rv.phase, mood: mood2,
+        });
+        if (rv.hp < rv.hpMax) {
+          var h2 = S.creatureHeight(trb.dna, 0.48);
+          c.fillStyle = 'rgba(0,0,0,0.5)';
+          c.fillRect(rv.x - 16, rv.y - h2 - 12, 32, 4);
+          c.fillStyle = '#e06a5a';
+          c.fillRect(rv.x - 15, rv.y - h2 - 11, 30 * (rv.hp / rv.hpMax), 2);
+        }
+        if (rv.dance > 0 && Math.random() < 0.03) musicNotesBurst(rv.x, rv.y - 30);
+      }
+      else if (it.kind === 'animal') {
+        var an2 = it.ref;
+        S.drawCreature(c, an2.dna, {
+          x: an2.x, y: an2.y, scale: an2.scale, facing: an2.facing, t: E.time + an2.id * 0.53,
+          walk: an2.walk, phase: an2.phase, mood: an2.aggro ? 'attack' : 'idle',
+        });
+        if (an2.hp < an2.hpMax) {
+          var h3 = S.creatureHeight(an2.dna, an2.scale);
+          c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(an2.x - 14, an2.y - h3 - 10, 28, 4);
+          c.fillStyle = '#e0a05a'; c.fillRect(an2.x - 13, an2.y - h3 - 9, 26 * (an2.hp / an2.hpMax), 2);
+        }
+      }
+      else if (it.kind === 'carcass') {
+        var cc = it.ref;
+        S.drawCreature(c, cc.dna, { x: cc.x, y: cc.y, scale: cc.scale, t: 0, dead: true, alpha: S.clamp(1.4 - cc.t / 45, 0.3, 0.85) });
+        c.fillStyle = 'rgba(255,220,120,0.9)';
+        c.font = 'bold 11px Trebuchet MS'; c.textAlign = 'center';
+        c.fillText(cc.food + ' meat', cc.x, cc.y - 26);
+      }
+    }
+
+    // butterflies by day / fireflies by night
+    for (i = 0; i < critterFlies.length; i++) {
+      var cf = critterFlies[i];
+      if (night > 0.5) {
+        var gl = 0.4 + Math.sin(cf.ph * 4) * 0.4;
+        c.fillStyle = 'rgba(255,240,140,' + gl + ')';
+        c.beginPath(); c.arc(cf.x, cf.y - 20, 2.4, 0, S.TAU); c.fill();
+        var glg = c.createRadialGradient(cf.x, cf.y - 20, 0.5, cf.x, cf.y - 20, 8);
+        glg.addColorStop(0, 'rgba(255,240,140,' + (gl * 0.5) + ')'); glg.addColorStop(1, 'rgba(255,240,140,0)');
+        c.fillStyle = glg;
+        c.beginPath(); c.arc(cf.x, cf.y - 20, 8, 0, S.TAU); c.fill();
+      } else {
+        c.save();
+        c.translate(cf.x, cf.y - 20);
+        var wf = Math.sin(cf.ph * 14) * 0.8;
+        c.fillStyle = cf.hue;
+        c.beginPath(); c.ellipse(-2.4, 0, 2.8, 1.4 + wf, -0.5, 0, S.TAU); c.fill();
+        c.beginPath(); c.ellipse(2.4, 0, 2.8, 1.4 - wf, 0.5, 0, S.TAU); c.fill();
+        c.restore();
+      }
+    }
+
+    E.drawParticles(c);
+
+    // night tint over world + warm fire glows punching through
+    if (night > 0.02) {
+      c.fillStyle = 'rgba(10,16,52,' + (0.34 * night) + ')';
+      c.fillRect(-400, -400, WORLD_W + 800, WORLD_H + 800);
+      var glows = [{ x: HUT.x, y: HUT.y + 50, r: 220 }];
+      for (i = 0; i < tribes.length; i++) if (!tribes[i].dead) glows.push({ x: tribes[i].x, y: tribes[i].y + 30, r: 150 });
+      for (i = 0; i < glows.length; i++) {
+        var gw = glows[i];
+        var fg2 = c.createRadialGradient(gw.x, gw.y, 8, gw.x, gw.y, gw.r);
+        fg2.addColorStop(0, 'rgba(255,180,80,' + (0.22 * night) + ')');
+        fg2.addColorStop(1, 'rgba(255,180,80,0)');
+        c.fillStyle = fg2;
+        c.beginPath(); c.arc(gw.x, gw.y, gw.r, 0, S.TAU); c.fill();
+      }
+    }
+
+    // drifting clouds (parallax: offset by camera position so they slide slower)
+    c.save();
+    c.globalAlpha = 0.5 - night * 0.25;
+    for (i = 0; i < clouds.length; i++) {
+      var cl = clouds[i];
+      var cx = cl.x + (E.cam.x - WORLD_W / 2) * 0.35;
+      var cy = cl.y - 60 + (E.cam.y - WORLD_H / 2) * 0.35;
+      c.fillStyle = '#f4f9ff';
+      c.beginPath();
+      c.ellipse(cx, cy, 85 * cl.s, 26 * cl.s, 0, 0, S.TAU);
+      c.ellipse(cx + 55 * cl.s, cy + 6, 55 * cl.s, 20 * cl.s, 0, 0, S.TAU);
+      c.ellipse(cx - 55 * cl.s, cy + 8, 50 * cl.s, 17 * cl.s, 0, 0, S.TAU);
+      c.fill();
+    }
+    c.restore();
+
+    c.restore(); // end camera
+
+    // selection drag box (screen space)
+    if (dragSel.active && E.input.mdown) {
+      var sx = Math.min(dragSel.x0, E.input.mx), sy = Math.min(dragSel.y0, E.input.my);
+      var sw = Math.abs(E.input.mx - dragSel.x0), sh = Math.abs(E.input.my - dragSel.y0);
+      if (sw > 6 || sh > 6) {
+        c.fillStyle = 'rgba(140,240,160,0.12)';
+        c.fillRect(sx, sy, sw, sh);
+        c.strokeStyle = 'rgba(140,240,160,0.8)'; c.lineWidth = 1.5;
+        c.strokeRect(sx, sy, sw, sh);
+      }
+    }
+
+    drawHUD(c);
+    hudHot = E.input.uiHot; // remember for next frame's update (engine resets uiHot each tick)
+  }
+  /* ---------- HUD ---------- */
+  function memberCost() { return MEMBER_COST_BASE + Math.max(0, members.length - 4) * 5; }
+
+  function tryNewMember() {
+    var cost = memberCost();
+    if (members.length >= MAX_MEMBERS) { E.toast('The tribe is at full strength (' + MAX_MEMBERS + ').', '#ff9a8a'); S.audio.sfx('error'); return; }
+    if (food < cost) { E.toast('Not enough food (' + cost + ' needed).', '#ff9a8a'); S.audio.sfx('error'); return; }
+    food -= cost;
+    var b = makeMember(HUT.x + S.rr(-30, 30), HUT.y + 70 + S.rr(-10, 10), { baby: true });
+    members.push(b);
+    E.burst(b.x, b.y - 10, '#aee4ff', 14, 120, 4);
+    E.toast('A baby is born to the tribe!', '#aee4ff');
+    S.audio.sfx('levelup');
+  }
+
+  function tryEquip(toolId) {
+    var sel = selected(), done = 0;
+    for (var i = 0; i < sel.length; i++) {
+      var m = sel[i];
+      if (m.baby) continue;
+      if (m.tool === toolId) continue;
+      if (food < TOOLS[toolId].cost) break;
+      food -= TOOLS[toolId].cost;
+      m.order = toolId;
+      m.state = 'equip';
+      m.target = null;
+      done++;
+    }
+    if (done) { S.audio.sfx('click'); equipFlash = 0.4; E.toast(done + ' member' + (done > 1 ? 's' : '') + ' heading to the tool racks...', '#cde7ff'); }
+    else { S.audio.sfx('error'); E.toast(sel.length ? 'Cannot equip (food? babies?)' : 'Select tribe members first.', '#ff9a8a'); }
+  }
+
+  function nearestCourtTribe() {
+    // nearest living, non-allied tribe with any player member within range
+    var best = null, bd = 1e9;
+    for (var i = 0; i < tribes.length; i++) {
+      var t = tribes[i];
+      if (t.dead || t.allied) continue;
+      for (var k = 0; k < members.length; k++) {
+        var d = S.dist(members[k].x, members[k].y, t.x, t.y);
+        if (d < 300 && d < bd) { bd = d; best = t; }
+      }
+    }
+    return best;
+  }
+
+  function drawHUD(c) {
+    var W = E.W, H = E.H;
+    var ui = E.ui;
+    var i;
+
+    /* --- top-left: food + tribe + new member --- */
+    ui.panel(c, 12, 12, 250, 92);
+    // berry icon
+    c.save();
+    c.translate(38, 38);
+    c.fillStyle = '#e05a7a'; c.strokeStyle = S.shade('#e05a7a', -0.4); c.lineWidth = 2;
+    c.beginPath(); c.arc(-6, 4, 9, 0, S.TAU); c.fill(); c.stroke();
+    c.beginPath(); c.arc(7, 2, 8, 0, S.TAU); c.fill(); c.stroke();
+    c.beginPath(); c.arc(0, -7, 8.5, 0, S.TAU); c.fill(); c.stroke();
+    c.strokeStyle = '#4a7d34'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(0, -14); c.quadraticCurveTo(4, -20, 9, -21); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.5)';
+    c.beginPath(); c.arc(-8, 0, 2.6, 0, S.TAU); c.fill();
+    c.restore();
+    ui.text(c, S.fmt(food), 66, 45, { size: 26, bold: true, color: '#ffe98a' });
+    ui.text(c, 'FOOD', 66, 60, { size: 11, color: '#9fd8ff' });
+    ui.text(c, 'Tribe: ' + members.length + '/' + MAX_MEMBERS, 160, 45, { size: 14, color: '#cde7ff' });
+    if (ui.button(c, 66, 68, 180, 28, 'New Member (' + memberCost() + ' food)', { color: '#3fa14f', size: 13, disabled: members.length >= MAX_MEMBERS || food < memberCost() })) {
+      tryNewMember();
+    }
+
+    /* --- top-center: objective + day dial --- */
+    var obTxt = 'Allies ' + stats.allied + '  ·  Defeated ' + stats.destroyed + '  ·  Remaining ' + (5 - stats.allied - stats.destroyed);
+    ui.panel(c, W / 2 - 150, 12, 300, 40, { r: 20 });
+    ui.text(c, obTxt, W / 2, 37, { size: 14, bold: true, align: 'center', color: '#e8f4ff' });
+    // sun/moon dial
+    var f = dayFrac(), night = nightAmount();
+    c.save();
+    c.translate(W / 2 + 172, 32);
+    c.fillStyle = 'rgba(8,18,30,0.8)';
+    c.beginPath(); c.arc(0, 0, 16, 0, S.TAU); c.fill();
+    c.strokeStyle = 'rgba(130,200,255,0.35)'; c.lineWidth = 1.5; c.stroke();
+    var da = f * S.TAU - Math.PI / 2;
+    c.translate(Math.cos(da) * 9, Math.sin(da) * 9);
+    if (night > 0.5) {
+      c.fillStyle = '#cfd8f0';
+      c.beginPath(); c.arc(0, 0, 5, 0, S.TAU); c.fill();
+      c.fillStyle = 'rgba(8,18,30,1)';
+      c.beginPath(); c.arc(2.2, -1.4, 4, 0, S.TAU); c.fill();
+    } else {
+      c.fillStyle = '#ffe98a';
+      c.beginPath(); c.arc(0, 0, 5, 0, S.TAU); c.fill();
+    }
+    c.restore();
+
+    /* --- top-right: help + menu buttons --- */
+    if (ui.iconButton(c, W - 36, 36, 17, function (cc) {
+      cc.fillStyle = '#fff'; cc.font = 'bold 18px Trebuchet MS'; cc.textAlign = 'center'; cc.textBaseline = 'middle';
+      cc.fillText('?', 0, 1);
+    }, { color: showHelp ? '#3fa14f' : '#2b6ea5', active: showHelp })) { showHelp = !showHelp; showMenu = false; }
+    if (ui.iconButton(c, W - 80, 36, 17, function (cc) {
+      cc.fillStyle = '#fff';
+      cc.fillRect(-7, -6, 14, 2.6); cc.fillRect(-7, -1.3, 14, 2.6); cc.fillRect(-7, 3.4, 14, 2.6);
+    }, { color: showMenu ? '#3fa14f' : '#2b6ea5', active: showMenu })) { showMenu = !showMenu; showHelp = false; }
+
+    if (showMenu) {
+      ui.panel(c, W - 240, 62, 224, 108);
+      ui.text(c, 'PAUSE', W - 128, 86, { size: 15, bold: true, align: 'center', color: '#aee4ff' });
+      if (ui.button(c, W - 224, 98, 192, 30, 'Back to Menu', { color: '#a15050', size: 14 })) { S.game.save(); E.goto('menu', {}); }
+      if (ui.button(c, W - 224, 134, 192, 28, S.audio.musicOn ? 'Music: On' : 'Music: Off', { size: 13 })) S.audio.toggleMusic();
+    }
+
+    if (showHelp) {
+      var hw = 420, hh = 320, hx = W - hw - 12, hy = 62;
+      ui.panel(c, hx, hy, hw, hh);
+      ui.text(c, 'TRIBAL STAGE — CONTROLS', hx + hw / 2, hy + 28, { size: 16, bold: true, align: 'center', color: '#ffe98a' });
+      var lines = [
+        'Left-click / drag: select tribe members (Shift adds)',
+        'Right-click: order — move, gather bushes/fish/meat,',
+        '   attack animals, rival members or rival huts',
+        'WASD / arrows / screen edge: pan   ·  wheel: zoom',
+        '',
+        'Gather FOOD, spend it at your hut on new members',
+        'and tools: spear/axe/torch (war), drum/shaker/horn',
+        '(music), healing staff. Members walk to the racks.',
+        '',
+        'Near a rival camp: GIFT food or PERFORM music',
+        '(click the shrinking ring on the beat!) to raise',
+        'relationship to +60 for an alliance. Or raid them',
+        'and burn their hut. Beware night beasts & raids!',
+        '',
+        'Win: all 5 tribes allied or destroyed.',
+      ];
+      for (i = 0; i < lines.length; i++) ui.text(c, lines[i], hx + 20, hy + 56 + i * 17.5, { size: 13, color: '#cde7ff' });
+    }
+
+    /* --- bottom-left: member portraits --- */
+    var ps = 48, px = 12, py = H - ps - 40;
+    ui.panel(c, 6, py - 8, Math.max(members.length, 1) * (ps + 8) + 14, ps + 42, { r: 12 });
+    for (i = 0; i < members.length; i++) {
+      var m = members[i];
+      var x = px + i * (ps + 8);
+      var hov = ui.pointIn(E.input.mx, E.input.my, x, py, ps, ps);
+      c.save();
+      ui.rr(c, x, py, ps, ps, 9);
+      c.fillStyle = m.sel ? 'rgba(140,240,160,0.25)' : 'rgba(20,40,60,0.8)';
+      c.fill();
+      c.strokeStyle = m.sel ? '#8af0a0' : (hov ? '#fff' : 'rgba(130,200,255,0.4)');
+      c.lineWidth = m.sel ? 2.5 : 1.5;
+      c.stroke();
+      c.save();
+      ui.rr(c, x, py, ps, ps, 9); c.clip();
+      var thumb = S.creatureThumb(dna, ps);
+      if (m.baby) {
+        var bs = 0.55 + m.growT * 0.45;
+        c.drawImage(thumb, x + ps * (1 - bs) / 2, py + ps * (1 - bs), ps * bs, ps * bs);
+      } else c.drawImage(thumb, x, py, ps, ps);
+      c.restore();
+      // chief star
+      if (m.chief) {
+        c.fillStyle = '#ffe98a';
+        c.font = 'bold 14px Trebuchet MS'; c.textAlign = 'center';
+        c.fillText('★', x + 9, py + 14);
+      }
+      // tool badge
+      if (m.tool) {
+        c.fillStyle = TOOLS[m.tool].color;
+        c.beginPath(); c.arc(x + ps - 9, py + 9, 7, 0, S.TAU); c.fill();
+        c.strokeStyle = 'rgba(0,0,0,0.5)'; c.lineWidth = 1; c.stroke();
+        c.fillStyle = '#1a1a22'; c.font = 'bold 9px Trebuchet MS'; c.textAlign = 'center';
+        c.fillText(TOOLS[m.tool].name.charAt(0), x + ps - 9, py + 12);
+      }
+      c.restore();
+      // hp bar
+      ui.bar(c, x, py + ps + 4, ps, 7, m.hp / m.hpMax, m.hp / m.hpMax > 0.4 ? '#5ae06a' : '#e06a5a');
+      // carry pips
+      if (m.carry > 0) ui.text(c, m.carry + '', x + ps - 5, py + ps - 4, { size: 11, bold: true, align: 'right', color: '#ffe98a' });
+      if (hov) {
+        input_select_portrait(m);
+        ui.tooltip(c, (m.chief ? 'Chieftain' : m.baby ? 'Baby' : 'Member') + (m.tool ? ' — ' + TOOLS[m.tool].name : '') + '\nHP ' + Math.ceil(m.hp) + '/' + m.hpMax + '  carrying ' + m.carry, x, py - 58);
+      }
+    }
+    function input_select_portrait(m) {
+      E.input.uiHot = true;
+      if (E.input.mclicked) {
+        E.input.mclicked = false;
+        if (!(E.key('ShiftLeft') || E.key('ShiftRight'))) clearSel();
+        m.sel = true;
+        E.cam.follow(m.x, m.y);
+        S.audio.sfx('click');
+        dragSel.active = false;
+      }
+    }
+
+    /* --- bottom-center: actions for selection --- */
+    var sel = selected();
+    if (sel.length && !minigame) {
+      var court = nearestCourtTribe();
+      var bw2 = 64, bh2 = 46;
+      var totalW = TOOL_ORDER.length * (bw2 + 6) + (court ? 2 * (110 + 6) : 0);
+      var ax = W / 2 - totalW / 2, ay = H - bh2 - 14;
+      ui.panel(c, ax - 10, ay - 26, totalW + 20, bh2 + 36, { r: 14 });
+      ui.text(c, sel.length + ' selected — equip at hut racks:', ax, ay - 8, { size: 12, color: '#9fd8ff' });
+      for (i = 0; i < TOOL_ORDER.length; i++) {
+        var tid = TOOL_ORDER[i];
+        var bx2 = ax + i * (bw2 + 6);
+        var afford = food >= TOOLS[tid].cost;
+        if (ui.button(c, bx2, ay, bw2, bh2, '', { color: S.shade(TOOLS[tid].color, -0.35), disabled: !afford, r: 10 })) tryEquip(tid);
+        c.save();
+        c.translate(bx2 + bw2 / 2, ay + bh2 / 2 - 2);
+        c.globalAlpha = afford ? 1 : 0.45;
+        drawTool(c, tid, E.time, 0.9);
+        c.restore();
+        ui.text(c, TOOLS[tid].cost + '', bx2 + bw2 / 2, ay + bh2 - 5, { size: 10, bold: true, align: 'center', color: afford ? '#ffe98a' : '#8a8a92' });
+        if (ui.pointIn(E.input.mx, E.input.my, bx2, ay, bw2, bh2)) {
+          ui.tooltip(c, TOOLS[tid].name + ' (' + TOOLS[tid].cost + ' food)\n' + TOOLS[tid].desc, bx2 - 30, ay - 70);
+        }
+      }
+      if (court) {
+        var gx2 = ax + TOOL_ORDER.length * (bw2 + 6);
+        if (ui.button(c, gx2, ay, 110, bh2, 'Gift 15 food', { color: '#c9a041', size: 13, disabled: food < 15 })) giftTribe(court);
+        if (ui.button(c, gx2 + 116, ay, 110, bh2, court.perfCd > 0 ? 'Perform (' + Math.ceil(court.perfCd) + ')' : 'Perform music', { color: '#8a5fc2', size: 13, disabled: court.perfCd > 0 })) startPerformance(court);
+        ui.text(c, 'Courting: ' + court.name + ' (' + Math.round(court.rel) + ')', gx2, ay - 8, { size: 12, color: '#d8b0f0' });
+      }
+    }
+
+    /* --- right side: relationships mini-panel --- */
+    var rpW = 168, rpX = W - rpW - 12, rpY = H / 2 - 110;
+    if (!showHelp) {
+      ui.panel(c, rpX, rpY, rpW, 5 * 38 + 34, { r: 12 });
+      ui.text(c, 'TRIBES', rpX + rpW / 2, rpY + 20, { size: 13, bold: true, align: 'center', color: '#9fd8ff' });
+      for (i = 0; i < tribes.length; i++) {
+        var t = tribes[i];
+        var ry = rpY + 30 + i * 38;
+        c.fillStyle = t.color;
+        c.beginPath(); c.arc(rpX + 16, ry + 14, 6, 0, S.TAU); c.fill();
+        c.strokeStyle = 'rgba(0,0,0,0.4)'; c.lineWidth = 1; c.stroke();
+        ui.text(c, t.name.split(' ')[0], rpX + 28, ry + 12, { size: 12, bold: true, color: t.dead ? '#8a8a92' : '#e8f4ff' });
+        if (t.dead) {
+          ui.text(c, 'destroyed', rpX + 28, ry + 26, { size: 11, color: '#e06a5a' });
+        } else if (t.allied) {
+          ui.text(c, 'ALLIED ♥', rpX + 28, ry + 26, { size: 11, bold: true, color: '#8af0a0' });
+        } else {
+          var relCol2 = t.rel >= 0 ? '#8ac86a' : '#e08a6a';
+          ui.bar(c, rpX + 28, ry + 18, rpW - 44, 8, (t.rel + 100) / 200, relCol2);
+        }
+        // hover: ping camera
+        if (ui.pointIn(E.input.mx, E.input.my, rpX + 4, ry, rpW - 8, 36)) {
+          E.input.uiHot = true;
+          if (E.input.mclicked) { E.input.mclicked = false; E.cam.follow(t.x, t.y); S.audio.sfx('click'); }
+        }
+      }
+    }
+
+    /* --- minimap bottom-right --- */
+    var mmW = 168, mmH = 112, mmX = W - mmW - 12, mmY = H - mmH - 12;
+    ui.panel(c, mmX - 4, mmY - 4, mmW + 8, mmH + 8, { r: 10 });
+    c.save();
+    ui.rr(c, mmX, mmY, mmW, mmH, 6); c.clip();
+    c.fillStyle = '#4e8a3e'; c.fillRect(mmX, mmY, mmW, mmH);
+    var sxr = mmW / WORLD_W, syr = mmH / WORLD_H;
+    c.fillStyle = '#3579ad';
+    c.beginPath(); c.ellipse(mmX + LAKE.x * sxr, mmY + LAKE.y * syr, LAKE.r * sxr, LAKE.r * syr * 0.82, 0, 0, S.TAU); c.fill();
+    c.beginPath(); c.ellipse(mmX + POND.x * sxr, mmY + POND.y * syr, POND.r * sxr, POND.r * syr * 0.82, 0, 0, S.TAU); c.fill();
+    // huts
+    c.fillStyle = '#3fa14f';
+    c.fillRect(mmX + HUT.x * sxr - 3, mmY + HUT.y * syr - 3, 6, 6);
+    for (i = 0; i < tribes.length; i++) {
+      var t3 = tribes[i];
+      c.fillStyle = t3.dead ? '#555' : t3.color;
+      c.fillRect(mmX + t3.x * sxr - 2.5, mmY + t3.y * syr - 2.5, 5, 5);
+      if (t3.allied) { c.strokeStyle = '#8af0a0'; c.lineWidth = 1.5; c.strokeRect(mmX + t3.x * sxr - 4, mmY + t3.y * syr - 4, 8, 8); }
+    }
+    // members
+    c.fillStyle = '#fff';
+    for (i = 0; i < members.length; i++) c.fillRect(mmX + members[i].x * sxr - 1, mmY + members[i].y * syr - 1, 2.5, 2.5);
+    // camera rect
+    var vw = W / E.cam.zoom * sxr, vh = H / E.cam.zoom * syr;
+    c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1;
+    c.strokeRect(mmX + E.cam.x * sxr - vw / 2, mmY + E.cam.y * syr - vh / 2, vw, vh);
+    c.restore();
+    if (ui.pointIn(E.input.mx, E.input.my, mmX, mmY, mmW, mmH)) {
+      E.input.uiHot = true;
+      if (E.input.mdown) {
+        E.cam.tx = S.clamp((E.input.mx - mmX) / sxr, 200, WORLD_W - 200);
+        E.cam.ty = S.clamp((E.input.my - mmY) / syr, 140, WORLD_H - 140);
+        if (E.input.mclicked) E.input.mclicked = false;
+        dragSel.active = false;
+      }
+    }
+
+    /* --- rhythm minigame overlay --- */
+    if (minigame) drawMinigame(c);
+
+    /* --- win banner --- */
+    if (winState && winState.t >= 0) {
+      c.fillStyle = 'rgba(4,10,18,' + S.clamp(winState.t * 0.5, 0, 0.55) + ')';
+      c.fillRect(0, 0, W, H);
+      var wa = S.clamp(winState.t * 1.6, 0, 1);
+      c.save();
+      c.globalAlpha = wa;
+      ui.text(c, 'THE VALLEY IS UNITED!', W / 2, H * 0.42, { size: 44, bold: true, align: 'center', color: '#ffe98a' });
+      var sub = winState.trait === 'friendly' ? 'Through friendship and song — the tribes stand together.'
+        : winState.trait === 'warlike' ? 'Through fire and spear — none dare oppose you.'
+        : 'Through cunning — a balance of friends and conquest.';
+      ui.text(c, sub, W / 2, H * 0.49, { size: 18, align: 'center', color: '#e8f4ff' });
+      ui.text(c, 'Allies: ' + stats.allied + '   Destroyed: ' + stats.destroyed, W / 2, H * 0.55, { size: 16, align: 'center', color: '#9fd8ff' });
+      c.restore();
+    }
+  }
+
+  function drawMinigame(c) {
+    var W = E.W, H = E.H;
+    var ui = E.ui;
+    var mg = minigame;
+    c.fillStyle = 'rgba(4,10,18,0.35)';
+    c.fillRect(0, 0, W, H);
+    var sp = E.cam.toScreen(mg.tribe.x, mg.tribe.y - 50);
+    var cx = S.clamp(sp.x, 140, W - 140), cy = S.clamp(sp.y, 160, H - 160);
+    if (mg.done) {
+      ui.panel(c, cx - 130, cy - 60, 260, 96, { r: 16 });
+      var q = mg.quality;
+      ui.text(c, q > 0.85 ? 'AMAZING PERFORMANCE!' : q > 0.55 ? 'They liked it!' : 'A rough tune...', cx, cy - 28, { size: 17, bold: true, align: 'center', color: q > 0.55 ? '#8af0a0' : '#e8c86a' });
+      ui.text(c, '+' + mg.gain + ' relationship' + (mg.bonus ? '  (instruments +' + mg.bonus + ')' : ''), cx, cy - 2, { size: 15, align: 'center', color: '#cde7ff' });
+      ui.text(c, 'Relationship: ' + Math.round(mg.tribe.rel) + ' / ' + ALLY_REL + ' to ally', cx, cy + 22, { size: 13, align: 'center', color: '#9fd8ff' });
+      return;
+    }
+    // target ring
+    c.save();
+    c.strokeStyle = 'rgba(255,233,138,0.9)'; c.lineWidth = 4;
+    c.beginPath(); c.arc(cx, cy, 30, 0, S.TAU); c.stroke();
+    c.strokeStyle = 'rgba(255,233,138,0.25)'; c.lineWidth = 12;
+    c.beginPath(); c.arc(cx, cy, 30, 0, S.TAU); c.stroke();
+    // shrinking ring
+    var frac = S.clamp(mg.t / mg.beatDur, 0, 1);
+    var rr2 = S.lerp(95, 20, frac);
+    c.strokeStyle = '#9ad4f0'; c.lineWidth = 5;
+    c.beginPath(); c.arc(cx, cy, rr2, 0, S.TAU); c.stroke();
+    // pulse note in center
+    c.fillStyle = '#ffe98a';
+    c.font = 'bold ' + Math.round(18 + Math.sin(E.time * 8) * 3) + 'px Trebuchet MS';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('♪', cx, cy + 1);
+    c.restore();
+    // beat dots
+    for (var b = 0; b < mg.total; b++) {
+      var dx = cx - (mg.total - 1) * 11 + b * 22;
+      c.fillStyle = b < mg.beat ? (mg.hits[b] >= 1 ? '#8af0a0' : mg.hits[b] > 0.3 ? '#e8c86a' : '#e06a5a') : (b === mg.beat ? '#fff' : 'rgba(255,255,255,0.3)');
+      c.beginPath(); c.arc(dx, cy + 62, b === mg.beat ? 6 : 4.5, 0, S.TAU); c.fill();
+    }
+    ui.text(c, 'Click when the blue ring meets the gold circle!', cx, cy - 116, { size: 14, bold: true, align: 'center', color: '#e8f4ff' });
+    if (mg.feedT > 0) {
+      ui.text(c, mg.feedback, cx, cy - 88, { size: 20, bold: true, align: 'center', color: mg.feedback === 'PERFECT!' ? '#8af0a0' : mg.feedback === 'Good' ? '#e8c86a' : '#e08a6a' });
+    }
+  }
+
   return { enter: enter, exit: exit, update: update, draw: draw };
 })();
